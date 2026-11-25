@@ -1,6 +1,8 @@
 import { Bloco, BotaoIcone, CabecalhoFicha, Estado, LinhaVazia, type CorEstado } from '@/components/erp';
 import InputError from '@/components/input-error';
+import { ListaRevisoes, type Revisao } from '@/components/revisoes';
 import { Button } from '@/components/ui/button';
+import { CaixaEscolha } from '@/components/ui/caixa-escolha';
 import { Input } from '@/components/ui/input';
 import AppLayout from '@/layouts/app-layout';
 import { cn } from '@/lib/utils';
@@ -71,6 +73,9 @@ interface Props {
     podeValidar: boolean;
     podeFechar: boolean;
     candidatosEspecial: { inscricao_id: number; numero: string; nome: string; nota_final: string | null; em_falta: number }[];
+    revisoes: Revisao[];
+    linhasRevisiveis: { valor: string; rotulo: string }[];
+    podeRever: boolean;
 }
 
 const COR_PAUTA: Record<Pauta['estado'], CorEstado> = {
@@ -693,6 +698,49 @@ function AdmitirEspecial({ leccionacaoId, candidatos }: { leccionacaoId: number;
     );
 }
 
+/* ---------------------------------------------------------------- Revisões de nota */
+
+function Revisoes({ props }: { props: Props }) {
+    const [linha, setLinha] = useState(props.linhasRevisiveis[0]?.valor ?? '');
+    const [motivo, setMotivo] = useState('');
+    const { errors } = usePage<SharedData & { errors: Record<string, string> }>().props;
+    const pedir = () => router.post(route('revisoes.store', linha), { motivo }, { preserveScroll: true, onSuccess: () => setMotivo('') });
+
+    return (
+        <Bloco titulo={`Revisões de nota (${props.revisoes.length})`}>
+            {props.linhasRevisiveis.length > 0 && (
+                <div className="flex flex-col gap-2 border-b px-4 py-3">
+                    <div className="text-[13px] font-medium">Registar o pedido de um estudante</div>
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                        <CaixaEscolha value={linha} onChange={(e) => setLinha(e.target.value)} className="sm:max-w-96" aria-label="Nota a rever">
+                            {props.linhasRevisiveis.map((l) => (
+                                <option key={l.valor} value={l.valor}>
+                                    {l.rotulo}
+                                </option>
+                            ))}
+                        </CaixaEscolha>
+                        <Input
+                            value={motivo}
+                            onChange={(e) => setMotivo(e.target.value)}
+                            placeholder="O que o estudante pede e porquê"
+                            aria-label="Motivo"
+                        />
+                        <Button variant="outline" onClick={pedir} disabled={linha === '' || motivo.trim() === ''}>
+                            Registar
+                        </Button>
+                    </div>
+                    <InputError message={errors.motivo ?? errors.revisao} />
+                </div>
+            )}
+            {props.revisoes.length === 0 ? (
+                <p className="text-muted-foreground px-4 py-4 text-[13.5px]">Ainda não há pedidos de revisão nesta disciplina.</p>
+            ) : (
+                <ListaRevisoes revisoes={props.revisoes} podeRever={props.podeRever} />
+            )}
+        </Bloco>
+    );
+}
+
 export default function AvaliacaoDisciplina(props: Props) {
     const { leccionacao, componentes, pautas, podeLancar } = props;
     const planoEditavel = podeLancar && pautas.frequencia?.estado === 'rascunho';
@@ -735,6 +783,7 @@ export default function AvaliacaoDisciplina(props: Props) {
                         props={props}
                     />
                 )}
+                {(props.revisoes.length > 0 || props.linhasRevisiveis.length > 0) && <Revisoes props={props} />}
             </div>
         </AppLayout>
     );

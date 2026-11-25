@@ -78,6 +78,7 @@ final class Permissoes
                 'pautas.validar' => 'Validar e publicar pautas; conselho de notas',
                 'pautas.rever' => 'Rever notas de pautas publicadas',
                 'pautas.fechar' => 'Fechar a época de avaliação',
+                'revisoes.registar' => 'Registar pedidos de revisão de nota',
             ],
         ],
         'financas' => [
@@ -166,7 +167,7 @@ final class Permissoes
             'estudantes.ver', 'estudantes.gerir',
             'matriculas.criar', 'matriculas.estado', 'inscricoes.gerir', 'inscricoes.aprovar', 'turmas.ver', 'turmas.gerir',
             'docentes.gerir', 'horarios.gerir', 'presencas.justificar',
-            'pautas.ver', 'pautas.fechar',
+            'pautas.ver', 'pautas.fechar', 'revisoes.registar',
             'documentos.ver', 'documentos.emitir', 'avisos.enviar', 'sms.enviar',
         ],
         'Docente' => [

@@ -9,6 +9,7 @@ use App\Models\Leccionacao;
 use App\Models\Nota;
 use App\Models\Pauta;
 use App\Models\PautaLinha;
+use App\Models\RevisaoNota;
 use App\Models\User;
 use App\Services\PautaService;
 use App\Support\Escala;
@@ -77,6 +78,11 @@ class AvaliacaoController extends Controller
             'podeValidar' => $user->can('pautas.validar'),
             'podeFechar' => $user->can('pautas.fechar'),
             'candidatosEspecial' => $user->can('pautas.validar') ? $this->servico->candidatosEspecial($leccionacao) : [],
+            'revisoes' => RevisaoNota::with(['linha.pauta.leccionacao.disciplina', 'linha.pauta.leccionacao.turma', 'linha.inscricao.estudante', 'pedidaPor', 'decididaPor'])
+                ->whereHas('linha.pauta', fn ($q) => $q->where('leccionacao_id', $leccionacao->id))
+                ->latest('id')->get()->map(fn (RevisaoNota $r) => RevisaoController::linha($r))->values(),
+            'linhasRevisiveis' => $user->can('revisoes.registar') ? $this->linhasRevisiveis($pautas->values()->all()) : [],
+            'podeRever' => $user->can('pautas.rever'),
         ]);
     }
 
@@ -172,6 +178,33 @@ class AvaliacaoController extends Controller
         $this->servico->fechar($pauta, $this->utilizador($request));
 
         return back()->with('sucesso', "Pauta {$pauta->codigo} fechada.");
+    }
+
+    /**
+     * As notas das pautas publicadas que se podem pedir para rever (com prova feita e sem pedido por decidir).
+     *
+     * @param  array<int, Pauta>  $pautas
+     * @return list<array{valor: string, rotulo: string}>
+     */
+    private function linhasRevisiveis(array $pautas): array
+    {
+        $opcoes = [];
+        foreach ($pautas as $pauta) {
+            if ($pauta->estado !== Pauta::PUBLICADA) {
+                continue;
+            }
+            $linhas = $pauta->linhas()->with('inscricao.estudante')->whereNotNull('nota')->where('faltou', false)
+                ->whereDoesntHave('revisoes', fn ($q) => $q->where('estado', RevisaoNota::PEDIDA))->get()
+                ->sortBy(fn (PautaLinha $l) => mb_strtolower($l->inscricao->estudante->nome));
+            foreach ($linhas as $l) {
+                $opcoes[] = [
+                    'valor' => (string) $l->id,
+                    'rotulo' => $l->inscricao->estudante->nome.' · '.Pauta::EPOCAS[$pauta->epoca].' · nota '.str_replace('.', ',', (string) $l->nota),
+                ];
+            }
+        }
+
+        return $opcoes;
     }
 
     /** @return array<string, mixed>|null */

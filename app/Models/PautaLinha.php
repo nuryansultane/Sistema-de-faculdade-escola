@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * Uma linha da pauta: a nota do estudante nessa época (média de frequência ou nota do exame), a nota final e a situação.
@@ -40,5 +41,11 @@ class PautaLinha extends Model
     public function inscricao(): BelongsTo
     {
         return $this->belongsTo(Inscricao::class, 'inscricao_id');
+    }
+
+    /** @return HasMany<RevisaoNota, $this> */
+    public function revisoes(): HasMany
+    {
+        return $this->hasMany(RevisaoNota::class, 'pauta_linha_id')->latest('id');
     }
 }

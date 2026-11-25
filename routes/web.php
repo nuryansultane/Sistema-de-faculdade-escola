@@ -6,6 +6,7 @@ use App\Http\Controllers\Administracao\PerfilController;
 use App\Http\Controllers\Administracao\UtilizadorController;
 use App\Http\Controllers\Avaliacao\AvaliacaoController;
 use App\Http\Controllers\Avaliacao\PautaController;
+use App\Http\Controllers\Avaliacao\RevisaoController;
 use App\Http\Controllers\Docencia\AulaController;
 use App\Http\Controllers\Docencia\DocenteController;
 use App\Http\Controllers\Docencia\HorarioController;
@@ -167,6 +168,13 @@ Route::middleware(['auth:web'])->group(function () {
             Route::post('{pauta}/devolver', 'devolver')->name('pautas.devolver');
             Route::post('{pauta}/publicar', 'publicar')->name('pautas.publicar');
             Route::post('disciplina/{leccionacao}/especial', 'especial')->name('pautas.especial');
+        });
+        // Revisões de nota: a secretaria regista o pedido, o director de curso decide
+        Route::get('revisoes', [RevisaoController::class, 'index'])->middleware('can:pautas.ver')->name('revisoes.index');
+        Route::post('linhas/{linha}/revisao', [RevisaoController::class, 'store'])->middleware('can:revisoes.registar')->name('revisoes.store');
+        Route::middleware('can:pautas.rever')->group(function () {
+            Route::post('revisoes/{revisao}/deferir', [RevisaoController::class, 'deferir'])->name('revisoes.deferir');
+            Route::post('revisoes/{revisao}/indeferir', [RevisaoController::class, 'indeferir'])->name('revisoes.indeferir');
         });
         Route::middleware('can:pautas.fechar')->group(function () {
             Route::post('fechar', [PautaController::class, 'fecharPeriodo'])->name('pautas.fechar-periodo');

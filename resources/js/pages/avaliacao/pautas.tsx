@@ -74,6 +74,11 @@ export default function Pautas({ pautas, filtros: iniciais, estados, epocas, per
                 titulo="Pautas"
                 contagem={pautas.total}
                 descricao="O docente lança e submete; o director de curso valida e publica. Só as pautas publicadas contam para os estudantes."
+                accoes={
+                    <Button asChild size="sm" variant="outline">
+                        <Link href={route('revisoes.index')}>Revisões de nota</Link>
+                    </Button>
+                }
             />
             {periodosParaFechar.length > 0 && <FecharEpoca periodos={periodosParaFechar} />}
             <div className="mb-3 flex flex-col gap-2 sm:flex-row">
