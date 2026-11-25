@@ -75,6 +75,8 @@ class AvaliacaoController extends Controller
             ],
             'podeLancar' => $this->servico->podeLancar($user, $leccionacao),
             'podeValidar' => $user->can('pautas.validar'),
+            'podeFechar' => $user->can('pautas.fechar'),
+            'candidatosEspecial' => $user->can('pautas.validar') ? $this->servico->candidatosEspecial($leccionacao) : [],
         ]);
     }
 
@@ -153,6 +155,25 @@ class AvaliacaoController extends Controller
         return back()->with('sucesso', "Pauta {$pauta->codigo} publicada: os resultados já contam para os estudantes.");
     }
 
+    /** Admite um estudante que reprovou à época especial, com o motivo (finalista, trabalhador-estudante, …). */
+    public function especial(Request $request, Leccionacao $leccionacao): RedirectResponse
+    {
+        $v = $request->validate([
+            'inscricao_id' => ['required', 'integer', 'exists:inscricoes,id'],
+            'motivo' => ['required', 'string', 'max:300'],
+        ], ['motivo.required' => 'Escreva porque é admitido (finalista, trabalhador-estudante, …): fica na pauta.']);
+        $this->servico->admitirEspecial($leccionacao, Inscricao::findOrFail((int) $v['inscricao_id']), (string) $v['motivo']);
+
+        return back()->with('sucesso', 'Estudante admitido à época especial.');
+    }
+
+    public function fechar(Request $request, Pauta $pauta): RedirectResponse
+    {
+        $this->servico->fechar($pauta, $this->utilizador($request));
+
+        return back()->with('sucesso', "Pauta {$pauta->codigo} fechada.");
+    }
+
     /** @return array<string, mixed>|null */
     private function pauta(?Pauta $pauta): ?array
     {
@@ -172,6 +193,7 @@ class AvaliacaoController extends Controller
                 'nota_final' => $l->nota_final === null ? null : (float) $l->nota_final,
                 'situacao' => $l->situacao,
                 'situacao_rotulo' => Pauta::SITUACOES[$l->situacao ?? ''] ?? null,
+                'observacao' => $l->observacao,
             ]])->all(),
         ];
     }

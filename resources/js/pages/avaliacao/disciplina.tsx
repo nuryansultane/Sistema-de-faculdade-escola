@@ -30,12 +30,13 @@ interface LinhaPauta {
     nota_final: number | null;
     situacao: string | null;
     situacao_rotulo: string | null;
+    observacao: string | null;
 }
 
 interface Pauta {
     id: number;
     codigo: string | null;
-    estado: 'rascunho' | 'submetida' | 'validada' | 'publicada';
+    estado: 'rascunho' | 'submetida' | 'validada' | 'publicada' | 'fechada';
     estado_rotulo: string;
     observacao: string | null;
     publicada_em: string | null;
@@ -64,13 +65,21 @@ interface Props {
     };
     componentes: Componente[];
     estudantes: Estudante[];
-    pautas: { frequencia: Pauta | null; normal: Pauta | null; recorrencia: Pauta | null };
+    pautas: { frequencia: Pauta | null; normal: Pauta | null; recorrencia: Pauta | null; especial: Pauta | null };
     escala: Escala;
     podeLancar: boolean;
     podeValidar: boolean;
+    podeFechar: boolean;
+    candidatosEspecial: { inscricao_id: number; numero: string; nome: string; nota_final: string | null; em_falta: number }[];
 }
 
-const COR_PAUTA: Record<Pauta['estado'], CorEstado> = { rascunho: 'laranja', submetida: 'azul', validada: 'azul', publicada: 'verde' };
+const COR_PAUTA: Record<Pauta['estado'], CorEstado> = {
+    rascunho: 'laranja',
+    submetida: 'azul',
+    validada: 'azul',
+    publicada: 'verde',
+    fechada: 'cinza',
+};
 const COR_SITUACAO: Record<string, CorEstado> = {
     dispensado: 'verde',
     aprovado: 'verde',
@@ -122,11 +131,13 @@ function AccoesPauta({
     pauta,
     podeLancar,
     podeValidar,
+    podeFechar,
     porGuardar,
 }: {
     pauta: Pauta;
     podeLancar: boolean;
     podeValidar: boolean;
+    podeFechar: boolean;
     porGuardar: boolean;
 }) {
     const [devolver, setDevolver] = useState(false);
@@ -202,6 +213,19 @@ function AccoesPauta({
                             }}
                         >
                             Publicar
+                        </Button>
+                    )}
+                    {podeFechar && pauta.estado === 'publicada' && (
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                                if (confirm('Fechar a pauta? Depois de fechada, já não se pedem revisões de nota.')) {
+                                    router.post(route('pautas.fechar', pauta.id), {}, opcoes);
+                                }
+                            }}
+                        >
+                            Fechar a pauta
                         </Button>
                     )}
                 </div>
@@ -489,7 +513,7 @@ function Frequencia({ props }: { props: Props }) {
                     </div>
                 </div>
             )}
-            <AccoesPauta pauta={pauta} podeLancar={podeLancar} podeValidar={podeValidar} porGuardar={porGuardar} />
+            <AccoesPauta pauta={pauta} podeLancar={podeLancar} podeValidar={podeValidar} podeFechar={props.podeFechar} porGuardar={porGuardar} />
         </Bloco>
     );
 }
@@ -552,6 +576,7 @@ function Exame({ titulo, pauta, props }: { titulo: string; pauta: Pauta; props: 
                                 <td className="min-w-48">
                                     <span className="font-medium">{e.nome}</span>
                                     <div className="text-muted-foreground font-mono text-[11.5px]">{e.numero}</div>
+                                    {linha.observacao && <div className="text-muted-foreground text-[12px]">Admitido: {linha.observacao}</div>}
                                 </td>
                                 <td className="text-right tabular-nums">{mf === null ? '—' : numero(mf)}</td>
                                 <td className="text-center">
@@ -598,7 +623,72 @@ function Exame({ titulo, pauta, props }: { titulo: string; pauta: Pauta; props: 
                     </div>
                 </div>
             )}
-            <AccoesPauta pauta={pauta} podeLancar={podeLancar} podeValidar={podeValidar} porGuardar={porGuardar} />
+            <AccoesPauta pauta={pauta} podeLancar={podeLancar} podeValidar={podeValidar} podeFechar={props.podeFechar} porGuardar={porGuardar} />
+        </Bloco>
+    );
+}
+
+/* ---------------------------------------------------------------- Época especial */
+
+/** Quem reprovou depois da recorrência entra na época especial com o motivo do regulamento (finalista, …). */
+function AdmitirEspecial({ leccionacaoId, candidatos }: { leccionacaoId: number; candidatos: Props['candidatosEspecial'] }) {
+    const [motivos, setMotivos] = useState<Record<number, string>>({});
+    const { errors } = usePage<SharedData & { errors: Record<string, string> }>().props;
+    return (
+        <Bloco titulo={`Admitir à época especial (${candidatos.length})`}>
+            <p className="text-muted-foreground border-b px-4 py-2.5 text-[12.5px]">
+                Reprovaram depois da recorrência. A época especial é para os casos do regulamento: finalistas, trabalhadores-estudantes, …
+            </p>
+            <table className="tabela">
+                <thead>
+                    <tr>
+                        <th>Estudante</th>
+                        <th className="text-right">Nota final</th>
+                        <th>Faltam no curso</th>
+                        <th>Motivo da admissão</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {candidatos.map((c) => (
+                        <tr key={c.inscricao_id}>
+                            <td>
+                                <span className="font-medium">{c.nome}</span>
+                                <div className="text-muted-foreground font-mono text-[11.5px]">{c.numero}</div>
+                            </td>
+                            <td className="text-right tabular-nums">{c.nota_final ? numero(Number(c.nota_final)) : '—'}</td>
+                            <td>
+                                {c.em_falta} {c.em_falta === 1 ? 'disciplina' : 'disciplinas'}
+                                {c.em_falta <= 3 && <span className="text-muted-foreground"> · finalista</span>}
+                            </td>
+                            <td>
+                                <div className="flex min-w-72 gap-1.5">
+                                    <Input
+                                        value={motivos[c.inscricao_id] ?? ''}
+                                        onChange={(e) => setMotivos({ ...motivos, [c.inscricao_id]: e.target.value })}
+                                        placeholder={c.em_falta <= 3 ? 'Finalista' : 'Ex.: trabalhador-estudante'}
+                                        aria-label={`Motivo de ${c.nome}`}
+                                    />
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={(motivos[c.inscricao_id] ?? '').trim() === ''}
+                                        onClick={() =>
+                                            router.post(
+                                                route('pautas.especial', leccionacaoId),
+                                                { inscricao_id: c.inscricao_id, motivo: motivos[c.inscricao_id] },
+                                                { preserveScroll: true },
+                                            )
+                                        }
+                                    >
+                                        Admitir
+                                    </Button>
+                                </div>
+                            </td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+            <InputError message={errors.especial ?? errors.motivo} className="px-4 py-2" />
         </Bloco>
     );
 }
@@ -635,6 +725,15 @@ export default function AvaliacaoDisciplina(props: Props) {
                 {pautas.normal && <Exame key={`n${pautas.normal.estado}`} titulo="Exame normal" pauta={pautas.normal} props={props} />}
                 {pautas.recorrencia && (
                     <Exame key={`r${pautas.recorrencia.estado}`} titulo="Exame de recorrência" pauta={pautas.recorrencia} props={props} />
+                )}
+                {props.candidatosEspecial.length > 0 && <AdmitirEspecial leccionacaoId={leccionacao.id} candidatos={props.candidatosEspecial} />}
+                {pautas.especial && (
+                    <Exame
+                        key={`e${pautas.especial.estado}${Object.keys(pautas.especial.linhas).length}`}
+                        titulo="Época especial"
+                        pauta={pautas.especial}
+                        props={props}
+                    />
                 )}
             </div>
         </AppLayout>

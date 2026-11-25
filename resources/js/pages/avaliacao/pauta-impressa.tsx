@@ -29,7 +29,7 @@ const nota = (n: number | 'F' | null) => (n === null ? '—' : n === 'F' ? 'Falt
 
 /** A pauta numa folha A4, para afixar ou arquivar (Imprimir → Guardar como PDF). */
 export default function PautaImpressa({ instituicao, pauta, linhas, final }: Props) {
-    const publicada = pauta.estado === 'publicada';
+    const publicada = pauta.estado === 'publicada' || pauta.estado === 'fechada';
 
     return (
         <div className="bg-muted min-h-screen print:bg-white">

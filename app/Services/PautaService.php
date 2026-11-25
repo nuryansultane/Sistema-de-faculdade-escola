@@ -9,6 +9,7 @@ use App\Models\Leccionacao;
 use App\Models\Nota;
 use App\Models\Pauta;
 use App\Models\PautaLinha;
+use App\Models\PlanoDisciplina;
 use App\Models\User;
 use App\Support\Escala;
 use Illuminate\Support\Collection;
@@ -20,8 +21,9 @@ use Illuminate\Validation\ValidationException;
  *
  * Frequência: o docente define o plano de avaliação (pesos que somam 100 %) e lança as notas; a média decide se o
  * estudante fica excluído, admitido a exame ou dispensado. Exame normal e recorrência: a nota final junta a média de
- * frequência e a do exame. Cada pauta passa por rascunho → submetida → validada → publicada, e só ao publicar os
- * resultados chegam às inscrições (é isso que abre as precedências).
+ * frequência e a do exame; a época especial é para quem reprovou e foi admitido com um motivo do regulamento. Cada
+ * pauta passa por rascunho → submetida → validada → publicada → fechada, e só ao publicar os resultados chegam às
+ * inscrições (é isso que abre as precedências).
  */
 class PautaService
 {
@@ -259,9 +261,12 @@ class PautaService
                     'admitido' => null,
                     default => $pauta->epoca === Pauta::NORMAL ? null : 'reprovado',
                 };
+                // Na época especial entra quem já tinha reprovado: a aprovação muda-lhe o resultado
+                $muda = $linha->inscricao->estado === Inscricao::INSCRITO
+                    || ($pauta->epoca === Pauta::ESPECIAL && $linha->inscricao->estado === 'reprovado');
                 if ($resultado === null) {
                     $seguinte[] = $linha->inscricao_id;
-                } elseif ($linha->inscricao->estado === Inscricao::INSCRITO) {
+                } elseif ($muda) {
                     $linha->inscricao->update(['estado' => $resultado, 'nota_final' => $linha->nota_final ?? $linha->nota]);
                 }
             }
@@ -279,6 +284,93 @@ class PautaService
             }
             $this->registar($pauta, "Pauta {$pauta->codigo} de ".mb_strtolower(Pauta::EPOCAS[$pauta->epoca]).' publicada');
         });
+    }
+
+    /**
+     * Quem pode ir à época especial desta disciplina: reprovou depois da recorrência e ainda não está admitido. Diz
+     * também quantas disciplinas obrigatórias do plano lhe faltam (os finalistas são o caso mais comum).
+     *
+     * @return array<int, array{inscricao_id: int, numero: string, nome: string, nota_final: string|null, em_falta: int}>
+     */
+    public function candidatosEspecial(Leccionacao $leccionacao): array
+    {
+        $especial = Pauta::where('leccionacao_id', $leccionacao->id)->where('epoca', Pauta::ESPECIAL)->first();
+        $ja = $especial === null ? [] : $especial->linhas()->pluck('inscricao_id')->all();
+
+        return $leccionacao->inscricoes()->with(['estudante', 'inscricaoPeriodo.matricula'])
+            ->where('estado', 'reprovado')->whereNotIn('id', $ja)->get()
+            ->sortBy(fn (Inscricao $i) => mb_strtolower($i->estudante->nome))
+            ->map(fn (Inscricao $i) => [
+                'inscricao_id' => $i->id,
+                'numero' => $i->estudante->numero,
+                'nome' => $i->estudante->nome,
+                'nota_final' => $i->nota_final,
+                'em_falta' => $this->disciplinasEmFalta($i),
+            ])->values()->all();
+    }
+
+    /**
+     * Admite um estudante à época especial (RN-03: os casos previstos no regulamento, como finalistas ou
+     * trabalhadores-estudantes), com o motivo, que fica na pauta. A pauta especial nasce em lançamento.
+     */
+    public function admitirEspecial(Leccionacao $leccionacao, Inscricao $inscricao, string $motivo): void
+    {
+        if ($inscricao->leccionacao_id !== $leccionacao->id) {
+            throw ValidationException::withMessages(['especial' => 'O estudante não é desta disciplina nesta turma.']);
+        }
+        if ($inscricao->estado !== 'reprovado') {
+            throw ValidationException::withMessages(['especial' => 'Só vai à época especial quem reprovou depois da recorrência.']);
+        }
+        DB::transaction(function () use ($leccionacao, $inscricao, $motivo) {
+            $pauta = Pauta::firstOrCreate(['leccionacao_id' => $leccionacao->id, 'epoca' => Pauta::ESPECIAL], ['estado' => Pauta::RASCUNHO]);
+            if (! $pauta->editavel()) {
+                throw ValidationException::withMessages(['especial' => 'A pauta da época especial já foi submetida: devolva-a ao docente para acrescentar estudantes.']);
+            }
+            if ($pauta->linhas()->where('inscricao_id', $inscricao->id)->exists()) {
+                throw ValidationException::withMessages(['especial' => 'O estudante já está na época especial.']);
+            }
+            $pauta->linhas()->create(['inscricao_id' => $inscricao->id, 'observacao' => trim($motivo)]);
+            $inscricao->loadMissing('estudante');
+            $this->registar($pauta, "{$inscricao->estudante->nome} ({$inscricao->estudante->numero}) admitido à época especial", ['motivo' => $motivo]);
+        });
+    }
+
+    /** Fecha a pauta publicada: os resultados ficam como estão e já não se pedem revisões. */
+    public function fechar(Pauta $pauta, User $autor): void
+    {
+        $this->exigirEstado($pauta, Pauta::PUBLICADA, 'fechar');
+        $pauta->update(['estado' => Pauta::FECHADA, 'fechada_em' => now(), 'fechada_por' => $autor->id]);
+        $this->registar($pauta, "Pauta {$pauta->codigo} de ".mb_strtolower(Pauta::EPOCAS[$pauta->epoca]).' fechada');
+    }
+
+    /**
+     * Fecha a época: todas as pautas publicadas das turmas desse ano lectivo e período (vazio = turmas do ano todo).
+     * As que ainda não foram publicadas ficam como estão. Devolve quantas fechou.
+     */
+    public function fecharPeriodo(int $anoLectivoId, ?int $periodoId, User $autor): int
+    {
+        $pautas = Pauta::where('estado', Pauta::PUBLICADA)
+            ->whereHas('leccionacao.turma', fn ($t) => $t->where('ano_lectivo_id', $anoLectivoId)->where('periodo_id', $periodoId))
+            ->get();
+        DB::transaction(function () use ($pautas, $autor) {
+            foreach ($pautas as $pauta) {
+                $this->fechar($pauta, $autor);
+            }
+        });
+
+        return $pautas->count();
+    }
+
+    /** As disciplinas obrigatórias do plano do estudante que ainda não aprovou (no curso da matrícula). */
+    private function disciplinasEmFalta(Inscricao $inscricao): int
+    {
+        $matricula = $inscricao->inscricaoPeriodo->matricula;
+        $aprovadas = Inscricao::where('estudante_id', $inscricao->estudante_id)->where('estado', Inscricao::APROVADO)
+            ->whereHas('inscricaoPeriodo.matricula', fn ($m) => $m->where('curso_id', $matricula->curso_id))
+            ->pluck('disciplina_id')->all();
+
+        return PlanoDisciplina::where('plano_id', $matricula->plano_id)->where('obrigatoria', true)
+            ->whereNotIn('disciplina_id', $aprovadas)->count();
     }
 
     /** Frequência: as médias e as situações (excluído, admitido a exame, dispensado) de cada estudante. */
@@ -372,7 +464,7 @@ class PautaService
         if (! $pauta->editavel()) {
             $estado = mb_strtolower(Pauta::ESTADOS[$pauta->estado] ?? $pauta->estado);
             throw ValidationException::withMessages(['notas' => "A pauta está {$estado}: as notas já não se alteram"
-                .($pauta->estado === Pauta::PUBLICADA ? ' (corrige-se por revisão de nota).' : ' (peça que a devolvam).')]);
+                .($pauta->publicada() ? ' (corrige-se por revisão de nota).' : ' (peça que a devolvam).')]);
         }
     }
 

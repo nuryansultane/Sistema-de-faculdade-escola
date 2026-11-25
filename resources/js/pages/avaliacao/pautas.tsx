@@ -1,10 +1,13 @@
 import { Bloco, Estado, LinhaVazia, Paginacao, TituloPagina, type CorEstado, type Pagina } from '@/components/erp';
+import { Button } from '@/components/ui/button';
 import { CaixaEscolha } from '@/components/ui/caixa-escolha';
 import { useFiltros } from '@/hooks/use-filtros';
 import AppLayout from '@/layouts/app-layout';
 import { formatRelativo } from '@/lib/format';
 import { type Opcao } from '@/types';
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
+import { Lock } from 'lucide-react';
+import { useState } from 'react';
 
 interface Linha {
     id: number;
@@ -16,7 +19,7 @@ interface Linha {
     periodo: string;
     docente: string | null;
     epoca: string;
-    estado: 'rascunho' | 'submetida' | 'validada' | 'publicada';
+    estado: 'rascunho' | 'submetida' | 'validada' | 'publicada' | 'fechada';
     estado_rotulo: string;
     estudantes: number;
     actualizada: string;
@@ -27,11 +30,41 @@ interface Props {
     filtros: { estado: string; epoca: string };
     estados: Opcao[];
     epocas: Opcao[];
+    periodosParaFechar: Opcao[];
 }
 
-const COR: Record<Linha['estado'], CorEstado> = { rascunho: 'laranja', submetida: 'azul', validada: 'azul', publicada: 'verde' };
+const COR: Record<Linha['estado'], CorEstado> = { rascunho: 'laranja', submetida: 'azul', validada: 'azul', publicada: 'verde', fechada: 'cinza' };
 
-export default function Pautas({ pautas, filtros: iniciais, estados, epocas }: Props) {
+/** Fecha a época: as pautas publicadas do período escolhido; depois disso não se pedem revisões. */
+function FecharEpoca({ periodos }: { periodos: Opcao[] }) {
+    const [periodo, setPeriodo] = useState(periodos[0]?.valor ?? '');
+    const fechar = () => {
+        const rotulo = periodos.find((p) => p.valor === periodo)?.rotulo ?? '';
+        if (confirm(`Fechar as pautas publicadas de ${rotulo}? Depois de fechadas, já não se pedem revisões de nota.`)) {
+            router.post(route('pautas.fechar-periodo'), { periodo }, { preserveScroll: true });
+        }
+    };
+    return (
+        <div className="painel mb-4 flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center">
+            <div className="flex-1 text-[13.5px]">
+                <span className="font-medium">Fechar a época</span>
+                <span className="text-muted-foreground"> · as pautas publicadas ficam fechadas e já não se pedem revisões.</span>
+            </div>
+            <CaixaEscolha value={periodo} onChange={(e) => setPeriodo(e.target.value)} className="sm:max-w-72" aria-label="Período a fechar">
+                {periodos.map((p) => (
+                    <option key={p.valor} value={p.valor}>
+                        {p.rotulo}
+                    </option>
+                ))}
+            </CaixaEscolha>
+            <Button size="sm" variant="outline" onClick={fechar} disabled={periodo === ''}>
+                <Lock /> Fechar
+            </Button>
+        </div>
+    );
+}
+
+export default function Pautas({ pautas, filtros: iniciais, estados, epocas, periodosParaFechar }: Props) {
     const { filtros, mudar } = useFiltros(route('pautas.index'), iniciais);
 
     return (
@@ -42,6 +75,7 @@ export default function Pautas({ pautas, filtros: iniciais, estados, epocas }: P
                 contagem={pautas.total}
                 descricao="O docente lança e submete; o director de curso valida e publica. Só as pautas publicadas contam para os estudantes."
             />
+            {periodosParaFechar.length > 0 && <FecharEpoca periodos={periodosParaFechar} />}
             <div className="mb-3 flex flex-col gap-2 sm:flex-row">
                 <CaixaEscolha value={filtros.estado} onChange={(e) => mudar('estado', e.target.value)} className="sm:max-w-52" aria-label="Estado">
                     <option value="">Todos os estados</option>

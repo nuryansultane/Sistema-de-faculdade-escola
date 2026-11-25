@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Avaliacao;
 
 use App\Http\Controllers\Controller;
+use App\Models\AnoLectivo;
 use App\Models\Docente;
 use App\Models\Pauta;
 use App\Models\PautaLinha;
@@ -10,6 +11,7 @@ use App\Models\User;
 use App\Services\PautaService;
 use App\Support\Definicoes;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -56,7 +58,44 @@ class PautaController extends Controller
             'filtros' => ['estado' => $estado, 'epoca' => $epoca],
             'estados' => collect(Pauta::ESTADOS)->map(fn (string $r, string $v) => ['valor' => $v, 'rotulo' => $r])->values(),
             'epocas' => collect(Pauta::EPOCAS)->map(fn (string $r, string $v) => ['valor' => $v, 'rotulo' => $r])->values(),
+            'periodosParaFechar' => $user->can('pautas.fechar') ? $this->periodosParaFechar() : [],
         ]);
+    }
+
+    /** Fecha a época: as pautas publicadas das turmas do período escolhido (ou do ano todo, no ensino geral). */
+    public function fecharPeriodo(Request $request, PautaService $servico): RedirectResponse
+    {
+        $v = $request->validate(['periodo' => ['required', 'string', 'regex:/^\d+:\d*$/']], ['periodo.required' => 'Escolha o período.']);
+        [$ano, $periodo] = explode(':', (string) $v['periodo']);
+        /** @var User $user */
+        $user = $request->user();
+        $fechadas = $servico->fecharPeriodo((int) $ano, $periodo === '' ? null : (int) $periodo, $user);
+
+        return back()->with('sucesso', $fechadas === 0 ? 'Não havia pautas publicadas por fechar nesse período.'
+            : ($fechadas === 1 ? '1 pauta fechada.' : "{$fechadas} pautas fechadas."));
+    }
+
+    /**
+     * Os períodos com pautas publicadas por fechar: "ano:período" (período vazio nas turmas do ano todo).
+     *
+     * @return list<array{valor: string, rotulo: string}>
+     */
+    private function periodosParaFechar(): array
+    {
+        $contagem = Pauta::where('estado', Pauta::PUBLICADA)->with('leccionacao.turma')->get()
+            ->countBy(fn (Pauta $p) => $p->leccionacao->turma->ano_lectivo_id.':'.($p->leccionacao->turma->periodo_id ?? ''));
+        $opcoes = [];
+        foreach (AnoLectivo::with('periodos')->orderByDesc('inicio')->get() as $ano) {
+            foreach ([null, ...$ano->periodos] as $periodo) {
+                $chave = $ano->id.':'.($periodo->id ?? '');
+                $n = (int) $contagem->get($chave, 0);
+                if ($n > 0) {
+                    $opcoes[] = ['valor' => $chave, 'rotulo' => ($periodo?->nome() ?? 'Ano lectivo')." {$ano->nome} ({$n} ".($n === 1 ? 'publicada' : 'publicadas').')'];
+                }
+            }
+        }
+
+        return $opcoes;
     }
 
     /** A pauta numa folha A4 (imprimir ou guardar em PDF), com as assinaturas. */

@@ -166,6 +166,11 @@ Route::middleware(['auth:web'])->group(function () {
             Route::post('{pauta}/validar', 'validar')->name('pautas.validar');
             Route::post('{pauta}/devolver', 'devolver')->name('pautas.devolver');
             Route::post('{pauta}/publicar', 'publicar')->name('pautas.publicar');
+            Route::post('disciplina/{leccionacao}/especial', 'especial')->name('pautas.especial');
+        });
+        Route::middleware('can:pautas.fechar')->group(function () {
+            Route::post('fechar', [PautaController::class, 'fecharPeriodo'])->name('pautas.fechar-periodo');
+            Route::post('{pauta}/fechar', [AvaliacaoController::class, 'fechar'])->name('pautas.fechar');
         });
     });
 

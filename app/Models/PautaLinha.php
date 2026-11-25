@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property bool $faltou
  * @property string|null $nota_final
  * @property string|null $situacao
+ * @property string|null $observacao
  * @property-read Inscricao $inscricao
  * @property-read Pauta $pauta
  */
@@ -22,7 +23,7 @@ class PautaLinha extends Model
 {
     protected $table = 'pauta_linhas';
 
-    protected $fillable = ['pauta_id', 'inscricao_id', 'nota', 'faltou', 'nota_final', 'situacao'];
+    protected $fillable = ['pauta_id', 'inscricao_id', 'nota', 'faltou', 'nota_final', 'situacao', 'observacao'];
 
     protected function casts(): array
     {
